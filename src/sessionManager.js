@@ -3,6 +3,7 @@ const {
   useMultiFileAuthState,
   DisconnectReason,
   fetchLatestBaileysVersion,
+  fetchLatestWaWebVersion,
   Browsers
 } = require('@whiskeysockets/baileys');
 const pino = require('pino');
@@ -138,12 +139,61 @@ function enfileirarEnvio(projectId, acaoEnvio) {
 }
 
 /**
+ * Obtém a versão mais recente do WhatsApp Web com fallback em cascata
+ * evitando o erro 405 (Connection Failure) causado por versões antigas embutidas.
+ * @param {string} projectId
+ * @returns {Promise<{ version: number[], fonte: string }>}
+ */
+async function obterVersaoWhatsApp(projectId) {
+  // 1. Tenta buscar direto do WhatsApp Web (sw.js)
+  if (typeof fetchLatestWaWebVersion === 'function') {
+    try {
+      const wa = await fetchLatestWaWebVersion({ timeout: 6000 });
+      if (wa && wa.isLatest && Array.isArray(wa.version) && wa.version.length === 3) {
+        return { version: wa.version, fonte: 'wa-web' };
+      }
+    } catch (_) {}
+  }
+
+  // 2. Fallback: repositório oficial do Baileys
+  try {
+    const b = await fetchLatestBaileysVersion({ timeout: 6000 });
+    if (b && b.isLatest && Array.isArray(b.version) && b.version.length === 3) {
+      return { version: b.version, fonte: 'baileys-github' };
+    }
+  } catch (_) {}
+
+  // 3. Fallback seguro recente (evita versão defasada do pacote que gera 405)
+  const versaoSeguraFallback = [2, 3000, 1057630035];
+  logProjeto(
+    projectId,
+    'VERSAO_FALLBACK',
+    `Não foi possível consultar versão online. Usando versão segura ${versaoSeguraFallback.join('.')}.`,
+    'warn'
+  );
+  return { version: versaoSeguraFallback, fonte: 'fallback' };
+}
+
+/**
+ * Remove apenas os arquivos de credenciais dentro da pasta da sessão mantendo o projeto visível
+ * @param {string} pastaAuth
+ */
+function limparArquivosCredenciais(pastaAuth) {
+  if (fs.existsSync(pastaAuth)) {
+    fs.rmSync(pastaAuth, { recursive: true, force: true });
+  }
+  fs.mkdirSync(pastaAuth, { recursive: true });
+}
+
+/**
  * Inicia ou retoma uma sessão do WhatsApp com Baileys
  * @param {string} projectId - Identificador único do projeto
  * @param {boolean} forcarReinicio - Se true, encerra socket anterior antes de criar novo
+ * @param {boolean} limparCredenciais - Se true, apaga as credenciais antes de conectar para forçar novo QR
+ * @param {boolean} isAutoReconexao - Uso interno do timer de reconexão
  * @returns {Promise<object>} - Estado atual da sessão
  */
-async function iniciarSessao(projectId, forcarReinicio = false) {
+async function iniciarSessao(projectId, forcarReinicio = false, limparCredenciais = false, isAutoReconexao = false) {
   if (!projectId || typeof projectId !== 'string') {
     throw new Error('O projectId é obrigatório e deve ser uma string');
   }
@@ -153,10 +203,15 @@ async function iniciarSessao(projectId, forcarReinicio = false) {
 
   let sessao = sessoes.get(idSanitizado);
 
-  // Prevenção de Socket Duplicado:
-  // Se a sessão já estiver ativa, conectando ou aguardando QR (e não for forçado um restart), retorna o status atual
-  if (sessao && sessao.sock && !forcarReinicio) {
-    if (sessao.status === 'connected' || sessao.status === 'conectando' || sessao.status === 'aguardando_qr') {
+  // Nunca derruba uma sessão já conectada a menos que limparCredenciais seja explicitamente solicitado
+  if (sessao && sessao.status === 'connected' && sessao.sock && !limparCredenciais) {
+    logProjeto(idSanitizado, 'INFO', `Sessão já conectada. Mantendo conexão ativa.`, 'info');
+    return obterStatusSessao(idSanitizado);
+  }
+
+  // Prevenção de Socket Duplicado quando não for reinício forçado
+  if (sessao && sessao.sock && !forcarReinicio && !limparCredenciais) {
+    if (sessao.status === 'conectando' || sessao.status === 'aguardando_qr') {
       logProjeto(idSanitizado, 'INFO', `Sessão já em andamento com status "${sessao.status}". Evitando socket duplicado.`, 'info');
       return obterStatusSessao(idSanitizado);
     }
@@ -175,6 +230,15 @@ async function iniciarSessao(projectId, forcarReinicio = false) {
       } catch (_) {}
       sessao.sock = null;
     }
+    sessao.status = 'conectando';
+    sessao.qrCodeBase64 = null;
+    sessao.rawQr = null;
+    sessao.ultimoErro = null;
+    sessao.codigoDesconexao = null;
+    sessao.ultimaAtualizacao = new Date().toISOString();
+    if (!isAutoReconexao) {
+      sessao.tentativasReconexao = 0;
+    }
     if (!sessao.mensagensCache) {
       sessao.mensagensCache = new Map();
     }
@@ -185,6 +249,8 @@ async function iniciarSessao(projectId, forcarReinicio = false) {
       qrCodeBase64: null,
       rawQr: null,
       usuarioConectado: null,
+      ultimoErro: null,
+      codigoDesconexao: null,
       ultimaAtualizacao: new Date().toISOString(),
       tentativasReconexao: 0,
       filaEnvio: [],
@@ -198,15 +264,23 @@ async function iniciarSessao(projectId, forcarReinicio = false) {
   logProjeto(idSanitizado, 'CONEXAO', 'Iniciando autenticação e socket do Baileys...', 'info');
 
   const pastaAuth = path.join(diretorioSessoes, idSanitizado);
-  if (!fs.existsSync(pastaAuth)) {
+  if (limparCredenciais) {
+    try {
+      limparArquivosCredenciais(pastaAuth);
+      sessao.usuarioConectado = null;
+      logProjeto(idSanitizado, 'LIMPEZA_CREDS', 'Credenciais antigas limpas. Preparando novo QR Code...', 'info');
+    } catch (limpErr) {
+      logProjeto(idSanitizado, 'ERRO_LIMPEZA', `Falha ao limpar credenciais: ${limpErr.message}`, 'error');
+    }
+  } else if (!fs.existsSync(pastaAuth)) {
     fs.mkdirSync(pastaAuth, { recursive: true });
   }
 
   try {
     const { state, saveCreds } = await useMultiFileAuthState(pastaAuth);
-    const { version, isLatest } = await fetchLatestBaileysVersion();
+    const { version, fonte } = await obterVersaoWhatsApp(idSanitizado);
 
-    logProjeto(idSanitizado, 'VERSAO_BAILEYS', `Utilizando versão ${version.join('.')} (Mais recente: ${isLatest})`, 'info');
+    logProjeto(idSanitizado, 'VERSAO_BAILEYS', `Utilizando versão ${version.join('.')} (Fonte: ${fonte})`, 'info');
 
     const sock = makeWASocket({
       version,
@@ -313,6 +387,8 @@ async function iniciarSessao(projectId, forcarReinicio = false) {
       if (qr) {
         sessao.rawQr = qr;
         sessao.status = 'aguardando_qr';
+        sessao.ultimoErro = null;
+        sessao.codigoDesconexao = null;
         sessao.ultimaAtualizacao = new Date().toISOString();
 
         try {
@@ -332,6 +408,8 @@ async function iniciarSessao(projectId, forcarReinicio = false) {
         sessao.qrCodeBase64 = null;
         sessao.rawQr = null;
         sessao.tentativasReconexao = 0;
+        sessao.ultimoErro = null;
+        sessao.codigoDesconexao = null;
         sessao.usuarioConectado = sock.user ? sock.user.id : 'Conectado';
         sessao.ultimaAtualizacao = new Date().toISOString();
 
@@ -352,50 +430,84 @@ async function iniciarSessao(projectId, forcarReinicio = false) {
       }
 
       if (connection === 'close') {
-        const codigoStatus = lastDisconnect?.error?.output?.statusCode;
+        const codigoStatus = lastDisconnect?.error?.output?.statusCode || lastDisconnect?.error?.statusCode;
         const motivoErro = lastDisconnect?.error?.message || 'Motivo desconhecido';
         const deslogado = codigoStatus === DisconnectReason.loggedOut || codigoStatus === 401;
+        const proibido = codigoStatus === DisconnectReason.forbidden || codigoStatus === 403;
+        const sessaoSubstituida = codigoStatus === DisconnectReason.connectionReplaced || codigoStatus === 440;
+        const sessaoCorrompida = codigoStatus === DisconnectReason.badSession || codigoStatus === 500 || codigoStatus === DisconnectReason.multideviceMismatch || codigoStatus === 411;
+        const qrExpirado = (codigoStatus === DisconnectReason.timedOut || codigoStatus === 408) && motivoErro.toLowerCase().includes('qr refs');
+        const reinicioObrigatorio = codigoStatus === DisconnectReason.restartRequired || codigoStatus === 515;
 
         logProjeto(
           idSanitizado,
           'DESCONECTADO',
           `Conexão fechada. Código: ${codigoStatus || 'N/A'}. Motivo: ${motivoErro}`,
-          deslogado ? 'warn' : 'info'
+          (deslogado || proibido || sessaoSubstituida) ? 'warn' : 'info'
         );
 
         sessao.sock = null;
         sessao.qrCodeBase64 = null;
         sessao.rawQr = null;
+        sessao.codigoDesconexao = codigoStatus || null;
 
         if (deslogado) {
           sessao.status = 'desconectado';
           sessao.usuarioConectado = null;
+          sessao.ultimoErro = 'Sessão deslogada pelo WhatsApp (401). Clique em "Iniciar / Gerar QR" para parear novamente.';
           sessao.ultimaAtualizacao = new Date().toISOString();
           logProjeto(idSanitizado, 'LOGOUT', 'Sessão deslogada pelo WhatsApp. Removendo credenciais locais...', 'warn');
 
-          // Limpa credenciais locais quando o logout é solicitado
           try {
-            if (fs.existsSync(pastaAuth)) {
-              fs.rmSync(pastaAuth, { recursive: true, force: true });
-            }
+            limparArquivosCredenciais(pastaAuth);
           } catch (cleanErr) {
             logProjeto(idSanitizado, 'ERRO_LIMPEZA', `Erro ao remover credenciais: ${cleanErr.message}`, 'error');
           }
+        } else if (proibido) {
+          sessao.status = 'desconectado';
+          sessao.ultimoErro = `Conexão recusada pelo WhatsApp (403). Verifique o aplicativo no celular antes de tentar novamente.`;
+          sessao.ultimaAtualizacao = new Date().toISOString();
+        } else if (sessaoSubstituida) {
+          sessao.status = 'desconectado';
+          sessao.ultimoErro = `Sessão substituída por outra conexão ativa (440). Feche outras sessões abertas e clique em Iniciar.`;
+          sessao.ultimaAtualizacao = new Date().toISOString();
+        } else if (qrExpirado && sessao.tentativasReconexao >= 2) {
+          sessao.status = 'desconectado';
+          sessao.ultimoErro = 'Tempo do QR Code esgotado (ninguém escaneou). Clique em "Iniciar Sessão" quando estiver com o celular pronto.';
+          sessao.ultimaAtualizacao = new Date().toISOString();
+          logProjeto(idSanitizado, 'QR_EXPIRADO', 'Limite de renovação de QR atingido. Aguardando ação manual.', 'info');
+        } else if (codigoStatus === 405 && sessao.tentativasReconexao >= 3) {
+          sessao.status = 'desconectado';
+          sessao.ultimoErro = 'Falha de handshake com o WhatsApp (405). Clique em "Limpar Credenciais & Novo QR" para reconectar.';
+          sessao.ultimaAtualizacao = new Date().toISOString();
+          logProjeto(idSanitizado, 'ERRO_405', 'Erro 405 persistente. Aguardando limpeza manual de credenciais para gerar novo QR.', 'error');
+        } else if (sessaoCorrompida && sessao.tentativasReconexao >= 3) {
+          sessao.status = 'desconectado';
+          sessao.ultimoErro = `Sessão inválida (${codigoStatus}). Clique em "Limpar Credenciais & Novo QR" para parear novamente.`;
+          sessao.ultimaAtualizacao = new Date().toISOString();
         } else {
+          if (sessaoCorrompida && sessao.tentativasReconexao >= 1) {
+            try {
+              limparArquivosCredenciais(pastaAuth);
+              logProjeto(idSanitizado, 'AUTO_CURA_CREDS', 'Credenciais corrompidas removidas automaticamente para gerar novo QR.', 'warn');
+            } catch (_) {}
+          }
+
           sessao.status = 'reconectando';
-          sessao.tentativasReconexao += 1;
+          if (!reinicioObrigatorio) {
+            sessao.tentativasReconexao += 1;
+          }
+          sessao.ultimoErro = `Conexão encerrada (${codigoStatus || 'rede'}: ${motivoErro}). Tentando reconectar...`;
           sessao.ultimaAtualizacao = new Date().toISOString();
 
-          // Backoff exponencial real com teto máximo de 60s
-          const delayReconexao = Math.min(
-            2000 * Math.pow(1.5, sessao.tentativasReconexao),
-            60000
-          );
+          const delayReconexao = reinicioObrigatorio
+            ? 1000
+            : Math.min(2000 * Math.pow(1.5, sessao.tentativasReconexao), 60000);
 
           logProjeto(
             idSanitizado,
             'RECONEXAO',
-            `Tentativa de reconexão #${sessao.tentativasReconexao} agendada para daqui a ${(delayReconexao / 1000).toFixed(1)}s (Backoff Exponencial)...`,
+            `Tentativa de reconexão #${sessao.tentativasReconexao} agendada para daqui a ${(delayReconexao / 1000).toFixed(1)}s...`,
             'warn'
           );
 
@@ -406,7 +518,7 @@ async function iniciarSessao(projectId, forcarReinicio = false) {
           sessao.timerReconexao = setTimeout(() => {
             const atual = sessoes.get(idSanitizado);
             if (atual && (atual.status === 'reconectando' || atual.status === 'desconectado')) {
-              iniciarSessao(idSanitizado, true).catch((e) => {
+              iniciarSessao(idSanitizado, true, false, true).catch((e) => {
                 logProjeto(idSanitizado, 'ERRO_RECONEXAO', `Falha ao tentar reconectar: ${e.message}`, 'error');
               });
             }
@@ -418,6 +530,7 @@ async function iniciarSessao(projectId, forcarReinicio = false) {
     return obterStatusSessao(idSanitizado);
   } catch (erro) {
     sessao.status = 'desconectado';
+    sessao.ultimoErro = erro.message;
     sessao.ultimaAtualizacao = new Date().toISOString();
     logProjeto(idSanitizado, 'ERRO_INICIALIZACAO', `Erro ao iniciar sessão: ${erro.message}`, 'error');
     throw erro;
@@ -476,6 +589,8 @@ function obterStatusSessao(projectId) {
     status: sessao.status,
     temCredenciaisSalvas: pastaExiste,
     usuarioConectado: sessao.usuarioConectado,
+    ultimoErro: sessao.ultimoErro || null,
+    codigoDesconexao: sessao.codigoDesconexao || null,
     ultimaAtualizacao: sessao.ultimaAtualizacao,
     itensNaFilaEnvio: sessao.filaEnvio.length
   };
@@ -494,9 +609,11 @@ function obterQrCode(projectId) {
   if (!sessao) {
     return {
       projectId: idSanitizado,
-      status: 'nao_iniciado',
+      status: statusDetalhado.status || 'nao_iniciado',
       qr: null,
       usuarioConectado: null,
+      ultimoErro: null,
+      codigoDesconexao: null,
       template: statusDetalhado.template,
       nicho: statusDetalhado.nicho,
       icone: statusDetalhado.icone,
@@ -511,6 +628,8 @@ function obterQrCode(projectId) {
       status: 'connected',
       qr: null,
       usuarioConectado: sessao.usuarioConectado,
+      ultimoErro: null,
+      codigoDesconexao: null,
       template: statusDetalhado.template,
       nicho: statusDetalhado.nicho,
       icone: statusDetalhado.icone,
@@ -524,6 +643,8 @@ function obterQrCode(projectId) {
     status: sessao.status,
     qr: sessao.qrCodeBase64,
     usuarioConectado: sessao.usuarioConectado,
+    ultimoErro: sessao.ultimoErro || null,
+    codigoDesconexao: sessao.codigoDesconexao || null,
     template: statusDetalhado.template,
     nicho: statusDetalhado.nicho,
     icone: statusDetalhado.icone,
@@ -827,7 +948,12 @@ async function restaurarSessoesSalvas() {
 
     for (const projectId of pastasProjetos) {
       try {
-        await iniciarSessao(projectId);
+        const credsPath = path.join(diretorioSessoes, projectId, 'creds.json');
+        if (fs.existsSync(credsPath)) {
+          await iniciarSessao(projectId);
+        } else {
+          logProjeto(projectId, 'INFO', 'Sessão sem credenciais pareadas no disco. Aguardando início manual (QR Code).', 'info');
+        }
       } catch (err) {
         console.error(`[SessionManager] Falha ao auto-iniciar sessão ${projectId}:`, err.message);
       }

@@ -189,13 +189,14 @@ router.get('/sessions', (req, res) => {
  */
 router.post('/sessions/:projectId/start', async (req, res) => {
   const { projectId } = req.params;
-  const { template, nicho } = req.body || {};
+  const { template, nicho, forcar, limparCredenciais } = req.body || {};
   try {
     if (template || nicho) {
       const perfilManager = require('./perfilManager');
       perfilManager.inicializarPerfilNovo(projectId, { template, nicho });
     }
-    const status = await sessionManager.iniciarSessao(projectId);
+    const forcarReinicio = forcar !== undefined ? Boolean(forcar) : true;
+    const status = await sessionManager.iniciarSessao(projectId, forcarReinicio, Boolean(limparCredenciais));
     res.json({
       sucesso: true,
       mensagem: `Sessão para o projeto "${projectId}" iniciada.`,

@@ -5497,19 +5497,37 @@ Uma receita prática, fofinha e deliciosa para o café da tarde!
       await criarOuIniciarProjetoPorId(projetoSelecionado);
     }
 
-    async function criarOuIniciarProjetoPorId(projectId) {
+    async function criarOuIniciarProjetoPorId(projectId, limparCredenciais = false) {
+      if (limparCredenciais && !confirm(`Deseja limpar as credenciais antigas de WhatsApp da sessão "${projectId}" e gerar um novo QR Code?\n(Suas configurações, grade e prompts serão preservados!)`)) {
+        return;
+      }
       try {
+        const container = document.getElementById('containerQr');
+        if (container) {
+          container.className = 'qr-container is-waiting';
+          container.innerHTML = `
+            <div class="qr-loading">
+              <div class="spinner"></div>
+              <p>${limparCredenciais ? 'Limpando credenciais e gerando novo QR Code...' : 'Conectando ao WhatsApp e solicitando QR Code...'}</p>
+            </div>
+          `;
+        }
         const resp = await fetch(`/sessions/${projectId}/start`, {
           method: 'POST',
-          headers: obterHeaders()
+          headers: obterHeaders(),
+          body: JSON.stringify({
+            forcar: true,
+            limparCredenciais: Boolean(limparCredenciais)
+          })
         });
         const data = await resp.json();
         if (data.sucesso) {
-          mostrarToast(`Sessão iniciada para ${projectId}.`);
-          verificarStatusEQr();
+          mostrarToast(limparCredenciais ? `Credenciais limpas! Gerando novo QR Code para ${projectId}...` : `Sessão iniciada para ${projectId}.`);
+          setTimeout(verificarStatusEQr, 1200);
           carregarListaSessoes();
         } else {
           mostrarToast(`Erro: ${data.erro}`, true);
+          verificarStatusEQr();
         }
       } catch (err) {
         mostrarToast(`Erro: ${err.message}`, true);
@@ -5952,11 +5970,25 @@ Uma receita prática, fofinha e deliciosa para o café da tarde!
         } else {
           atualizarCockpitStatus(false);
           container.className = 'qr-container is-waiting';
+          const emProgresso = data.status === 'conectando' || data.status === 'reconectando' || data.status === 'aguardando_qr';
+          const erroTextoSeguro = data.ultimoErro
+            ? String(data.ultimoErro).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            : '';
+          const erroHtml = erroTextoSeguro
+            ? `<div style="margin: 0.75rem auto; max-width: 520px; padding: 0.65rem 0.9rem; background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.35); border-radius: var(--radius-sm); color: #fca5a5; font-size: 0.8rem; line-height: 1.45;">⚠️ ${erroTextoSeguro}</div>`
+            : '';
+
           container.innerHTML = `
             <div class="qr-loading">
-              <div class="spinner"></div>
-              <p>Status: <strong>${formatarNomeStatus(data.status)}</strong>. Aguardando geração do QR Code...</p>
-              <button class="btn btn-secondary btn-sm" onclick="criarOuIniciarProjetoPorId('${projetoSelecionado}')">▶ Iniciar Sessão</button>
+              ${emProgresso
+                ? '<div class="spinner"></div>'
+                : '<div style="font-size: 2rem; margin-bottom: 0.35rem;">🔌</div>'}
+              <p>Status: <strong>${formatarNomeStatus(data.status)}</strong>${emProgresso ? '. Aguardando geração do QR Code...' : '. Sessão parada/desconectada.'}</p>
+              ${erroHtml}
+              <div style="display: flex; gap: 0.6rem; flex-wrap: wrap; justify-content: center; margin-top: 0.5rem;">
+                <button class="btn btn-sm" onclick="criarOuIniciarProjetoPorId('${projetoSelecionado}', false)">▶ Iniciar Sessão / Gerar QR</button>
+                <button class="btn btn-secondary btn-sm" onclick="criarOuIniciarProjetoPorId('${projetoSelecionado}', true)" title="Remove apenas as credenciais antigas do WhatsApp e gera um QR novo">🔄 Limpar Sessão &amp; Novo QR</button>
+              </div>
             </div>
           `;
         }
