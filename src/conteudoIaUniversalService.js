@@ -21,7 +21,7 @@ const FORMATOS_CONTEUDO = {
   reflexao: {
     id: 'reflexao',
     nome: 'Reflexão & Estudo Profundo',
-    instrucao: 'Escreva um texto acolhedor, profundo e reflexivo. Comece com um gancho envolvente, desenvolva o ensinamento de forma clara e acessível, traga uma aplicação prática para a vida real e finalize com uma pergunta ou estímulo de reação.'
+    instrucao: 'Escreva um texto acolhedor, profundo e reflexivo. Comece com um gancho envolvente, desenvolva o ensinamento de forma clara e acessível e traga uma aplicação prática para a vida real.'
   },
   artigo: {
     id: 'artigo',
@@ -126,7 +126,7 @@ REGRAS DE CONDUTA E ESTILO PARA WHATSAPP:
 - Emojis equilibrados e contextuais (sem exageros).
 - Parágrafos curtos (máximo 3 a 4 linhas por bloco) para leitura agradável no celular.
 - NUNCA use termos de culinária, comida ou receitas, a menos que o tema explicitamente peça isso.
-- Finalize sempre estimulando interação/reação no WhatsApp (ex: reaja com ❤️ ou 🔥).`;
+- NÃO adicione frases automáticas de engajamento ou pedidos de reação no final (ex: "reaja com ❤️ ou 🔥", "gostou desse conteúdo?"), a menos que o usuário peça explicitamente no prompt.`;
 
   const promptUsuario = `Crie um conteúdo completo e envolvente sobre o seguinte tema:
 Tema Solicitado: "${tema}"
@@ -137,7 +137,7 @@ ESTRUTURA DO CONTEÚDO NO WHATSAPP:
 1. Linha 1: Título de forte impacto em caixa alta com emoji relevante (Ex: ✨ *O PODER OCULTO DO SILÊNCIO*)
 2. Linha 2: Subtítulo ou gancho instigante em _itálico_
 3. Linhas seguintes: O desenvolvimento do conteúdo no formato solicitado, fluido e inspirador.
-4. Linha final: Chamada acolhedora para o leitor reagir com emoji (❤️, 🔥 ou 💡).
+4. Encerramento: Finalize de forma natural com a conclusão do próprio conteúdo, sem acrescentar pedidos genéricos de reação/engajamento (salvo se o usuário pedir no prompt).
 
 Além do texto em português, forneça um prompt descritivo em inglês ("promptVisualIngles") de 1 frase para uma foto/arte artística e atmosférica que combine com o tema, SEM texto escrito, fotorealista ou arte de alto nível visual.
 

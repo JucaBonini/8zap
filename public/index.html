@@ -9195,8 +9195,13 @@ A formatação deve ser compatível com o WhatsApp (use *negrito* e quebras de l
         btnSubIaUniv.style.display = isUniversal ? 'inline-flex' : 'none';
       }
 
-      // Se for instância universal e estiver na aba de receitas, redireciona para a aba de IA universal
-      if (isUniversal && subConteudoAtivo === 'sub-receitas') {
+      const btnSubGatilhosReacao = document.getElementById('btnSub-sub-gatilhos');
+      if (btnSubGatilhosReacao) {
+        btnSubGatilhosReacao.style.display = temReceitas ? 'inline-flex' : 'none';
+      }
+
+      // Se for instância universal e estiver na aba de receitas ou gatilhos de reação, redireciona para a aba de IA universal
+      if (isUniversal && (subConteudoAtivo === 'sub-receitas' || subConteudoAtivo === 'sub-gatilhos')) {
         trocarSubConteudo('sub-ia-universal');
       }
 

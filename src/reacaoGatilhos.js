@@ -93,13 +93,13 @@ function obterConfigGatilhos(projectId = 'Receitas') {
     : '💬 *Gostou do conteúdo de hoje? Deixe sua reação (❤️, ✨ ou 🔥) abaixo!*';
 
   const padrao = {
-    ativo: true,
+    ativo: isReceitas,
     modo: 'rotativo', // 'rotativo' | 'personalizado'
     textoPersonalizado: textoPadrao,
     aplicarEmReceitas: isReceitas,
-    aplicarEmRss: true,
-    aplicarEmCampanhas: true,
-    aplicarEmFilaManual: true,
+    aplicarEmRss: isReceitas,
+    aplicarEmCampanhas: isReceitas,
+    aplicarEmFilaManual: isReceitas,
     usarSeparadorVisual: true
   };
 
@@ -114,15 +114,19 @@ function obterConfigGatilhos(projectId = 'Receitas') {
       ? dados.textoPersonalizado.trim()
       : padrao.textoPersonalizado;
 
-    // Auto-cura: se for instância universal/genérica e o arquivo salvo ainda contiver texto de receitas/Mary, limpa
+    // Auto-cura: instâncias universais/genéricas não usam engajamento automático
     let alterou = false;
+    if (!isReceitas && (dados.ativo || dados.aplicarEmReceitas || dados.aplicarEmRss || dados.aplicarEmCampanhas || dados.aplicarEmFilaManual)) {
+      dados.ativo = false;
+      dados.aplicarEmReceitas = false;
+      dados.aplicarEmRss = false;
+      dados.aplicarEmCampanhas = false;
+      dados.aplicarEmFilaManual = false;
+      alterou = true;
+    }
     if (!isReceitas && REGEX_RESQUICIO_RECEITA.test(textoPersonalizado)) {
       textoPersonalizado = textoPadrao;
       dados.textoPersonalizado = textoPadrao;
-      alterou = true;
-    }
-    if (!isReceitas && dados.aplicarEmReceitas) {
-      dados.aplicarEmReceitas = false;
       alterou = true;
     }
     if (alterou) {
@@ -132,13 +136,13 @@ function obterConfigGatilhos(projectId = 'Receitas') {
     }
 
     return {
-      ativo: dados.ativo !== undefined ? Boolean(dados.ativo) : padrao.ativo,
+      ativo: isReceitas ? (dados.ativo !== undefined ? Boolean(dados.ativo) : padrao.ativo) : false,
       modo: dados.modo === 'personalizado' ? 'personalizado' : 'rotativo',
       textoPersonalizado,
       aplicarEmReceitas: isReceitas ? (dados.aplicarEmReceitas !== undefined ? Boolean(dados.aplicarEmReceitas) : padrao.aplicarEmReceitas) : false,
-      aplicarEmRss: dados.aplicarEmRss !== undefined ? Boolean(dados.aplicarEmRss) : padrao.aplicarEmRss,
-      aplicarEmCampanhas: dados.aplicarEmCampanhas !== undefined ? Boolean(dados.aplicarEmCampanhas) : padrao.aplicarEmCampanhas,
-      aplicarEmFilaManual: dados.aplicarEmFilaManual !== undefined ? Boolean(dados.aplicarEmFilaManual) : padrao.aplicarEmFilaManual,
+      aplicarEmRss: isReceitas ? (dados.aplicarEmRss !== undefined ? Boolean(dados.aplicarEmRss) : padrao.aplicarEmRss) : false,
+      aplicarEmCampanhas: isReceitas ? (dados.aplicarEmCampanhas !== undefined ? Boolean(dados.aplicarEmCampanhas) : padrao.aplicarEmCampanhas) : false,
+      aplicarEmFilaManual: isReceitas ? (dados.aplicarEmFilaManual !== undefined ? Boolean(dados.aplicarEmFilaManual) : padrao.aplicarEmFilaManual) : false,
       usarSeparadorVisual: dados.usarSeparadorVisual !== undefined ? Boolean(dados.usarSeparadorVisual) : padrao.usarSeparadorVisual
     };
   } catch (_) {
@@ -228,13 +232,19 @@ function aplicarGatilhoReacao(textoOriginal, opcoes = {}) {
   } = opcoes;
 
   const isReceitas = isProjetoReceitas(projectId);
+  const textoLimpo = (textoOriginal || '').trim();
+  if (!textoLimpo) return textoLimpo;
+
+  // Regra Universal: em instâncias genéricas/universais nunca injeta engajamento automático.
+  // O usuário escreve e controla o texto/engajamento manualmente.
+  if (!isReceitas && !forcar) {
+    return textoLimpo;
+  }
+
   let categoria = opcoes.categoria || (isReceitas ? 'culinaria' : 'universal');
   if (!isReceitas && (categoria === 'culinaria' || categoria === 'manual')) {
     categoria = 'universal';
   }
-
-  const textoLimpo = (textoOriginal || '').trim();
-  if (!textoLimpo) return textoLimpo;
 
   const config = obterConfigGatilhos(projectId);
 
