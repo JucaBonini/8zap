@@ -4035,7 +4035,7 @@
             </div>
 
             <div style="display: flex; flex-direction: column; gap: 0.75rem; background: rgba(0,0,0,0.15); padding: 0.85rem; border-radius: var(--radius-sm); border: 1px solid rgba(255,255,255,0.05);">
-              <label style="display: flex; align-items: center; gap: 0.6rem; cursor: pointer; margin: 0;">
+              <label id="labelGatilhoAplicaReceitas" style="display: flex; align-items: center; gap: 0.6rem; cursor: pointer; margin: 0;">
                 <input type="checkbox" id="gatilhoAplicaReceitas" style="width: 16px; height: 16px; accent-color: #ef4444;" onchange="salvarConfigGatilhosForm()">
                 <span style="font-size: 0.85rem; color: #fff;">🍳 Receitas da Mary (Receitas IA)</span>
               </label>
@@ -4086,7 +4086,7 @@
               <label style="font-size: 0.8rem; font-weight: 600; color: #fff; margin-bottom: 0.35rem; display: block;">
                 Frase Personalizada de Reação:
               </label>
-              <textarea id="inputGatilhoPersonalizado" class="form-control" style="min-height: 80px; font-size: 0.82rem;" placeholder="Ex: 💬 Se você quer que eu mande a versão de sobremesa amanhã, reaja com 🔥 ou ❤️!" oninput="atualizarPreviewGatilho()"></textarea>
+              <textarea id="inputGatilhoPersonalizado" class="form-control" style="min-height: 80px; font-size: 0.82rem;" placeholder="Ex: 💬 Gostou do conteúdo de hoje? Deixe sua reação (❤️, ✨ ou 🔥) abaixo!" oninput="atualizarPreviewGatilho()"></textarea>
               <div style="display: flex; gap: 0.35rem; margin-top: 0.5rem; flex-wrap: wrap;">
                 <span style="font-size: 0.72rem; color: var(--text-muted); margin-right: 0.3rem; align-self: center;">Emojis rápidos:</span>
                 <button type="button" class="btn btn-secondary btn-sm" onclick="inserirEmojiGatilho('🔥')" style="padding: 0.15rem 0.4rem; font-size: 0.8rem;">🔥</button>
@@ -4124,16 +4124,13 @@
             <div style="background: #0b141a; border-radius: var(--radius-sm); padding: 1.25rem; border: 1px solid rgba(255,255,255,0.08); flex: 1; display: flex; flex-direction: column; justify-content: center;">
               <div style="background: #1f2c34; border-radius: 8px; padding: 0.85rem 1rem; max-width: 95%; margin: 0 auto; box-shadow: 0 2px 8px rgba(0,0,0,0.4); position: relative;">
                 <!-- Cabeçalho do Post Simulado -->
-                <div style="font-size: 0.85rem; color: #e9edef; line-height: 1.45; white-space: pre-wrap;" id="previewTextoExemplo">🍲 *BOLO DE CENOURA COM CHOCOLATE*
+                <div style="font-size: 0.85rem; color: #e9edef; line-height: 1.45; white-space: pre-wrap;" id="previewTextoExemplo">✨ *MENSAGEM &amp; CONTEÚDO DO DIA*
 
-Uma receita prática, fofinha e deliciosa para o café da tarde!
-
-👉 *Veja o passo a passo completo no link:*
-🔗 https://descomplicandoreceitas.com.br/bolo-cenoura/</div>
+Um conteúdo especial preparado com carinho para inspirar a sua jornada de hoje.</div>
 
                 <!-- Gatilho de Reação em Destaque -->
                 <div id="previewGatilhoExemplo" style="margin-top: 0.85rem; padding-top: 0.75rem; border-top: 1px dashed rgba(255,255,255,0.15); font-size: 0.85rem; color: #fca5a5; font-weight: 500;">
-                  💬 *Se você quer que eu mande a versão de sobremesa amanhã, reaja com 🔥 ou ❤️!*
+                  💬 *Gostou do conteúdo de hoje? Deixe sua reação (❤️, ✨ ou 🔥) abaixo!*
                 </div>
 
                 <!-- Simulação dos Botões de Reação do WhatsApp -->
@@ -10953,14 +10950,22 @@ A formatação deve ser compatível com o WhatsApp (use *negrito* e quebras de l
       }
     }
 
+    function ehInstanciaReceitasAtual() {
+      return projetoSelecionado === 'Receitas' || (projetoSelecionado && projetoSelecionado.toLowerCase().includes('receita'));
+    }
+
     function renderizarConfigGatilhos(config, catalogo) {
       if (!config) return;
+      const isRec = ehInstanciaReceitasAtual();
+
+      const lblRec = document.getElementById('labelGatilhoAplicaReceitas');
+      if (lblRec) lblRec.style.display = isRec ? 'flex' : 'none';
 
       const chkGlobal = document.getElementById('gatilhoAtivoGlobal');
       if (chkGlobal) chkGlobal.checked = Boolean(config.ativo);
 
       const chkReceitas = document.getElementById('gatilhoAplicaReceitas');
-      if (chkReceitas) chkReceitas.checked = Boolean(config.aplicarEmReceitas);
+      if (chkReceitas) chkReceitas.checked = isRec ? Boolean(config.aplicarEmReceitas) : false;
 
       const chkRss = document.getElementById('gatilhoAplicaRss');
       if (chkRss) chkRss.checked = Boolean(config.aplicarEmRss);
@@ -10980,7 +10985,19 @@ A formatação deve ser compatível com o WhatsApp (use *negrito* e quebras de l
       }
 
       const inputTexto = document.getElementById('inputGatilhoPersonalizado');
-      if (inputTexto) inputTexto.value = config.textoPersonalizado || '';
+      if (inputTexto) {
+        inputTexto.value = config.textoPersonalizado || '';
+        inputTexto.placeholder = isRec
+          ? 'Ex: 💬 Se você quer que eu mande a versão de sobremesa amanhã, reaja com 🔥 ou ❤️!'
+          : 'Ex: 💬 Gostou do conteúdo de hoje? Deixe sua reação (❤️, ✨ ou 🔥) abaixo!';
+      }
+
+      const previewTexto = document.getElementById('previewTextoExemplo');
+      if (previewTexto) {
+        previewTexto.innerText = isRec
+          ? '🍲 *BOLO DE CENOURA COM CHOCOLATE*\n\nUma receita prática, fofinha e deliciosa para o café da tarde!\n\n👉 *Veja o passo a passo completo no link:*\n🔗 https://descomplicandoreceitas.com.br/bolo-cenoura/'
+          : '✨ *MENSAGEM & REFLEXÃO DO DIA*\n\nUm ensinamento especial preparado para inspirar e fortalecer a sua jornada de hoje.';
+      }
 
       aoMudarModoGatilho();
       atualizarPreviewGatilho();
@@ -11018,17 +11035,25 @@ A formatação deve ser compatível com o WhatsApp (use *negrito* e quebras de l
       const modo = document.querySelector('input[name="modoGatilho"]:checked')?.value || 'rotativo';
       const elemGatilho = document.getElementById('previewGatilhoExemplo');
       if (!elemGatilho) return;
+      const isRec = ehInstanciaReceitasAtual();
 
       if (modo === 'personalizado') {
         const textoCustom = (document.getElementById('inputGatilhoPersonalizado')?.value || '').trim();
-        elemGatilho.innerText = textoCustom || '💬 Se você quer que eu mande a versão de sobremesa amanhã, reaja com 🔥 ou ❤️!';
+        elemGatilho.innerText = textoCustom || (isRec
+          ? '💬 Se você quer que eu mande a versão de sobremesa amanhã, reaja com 🔥 ou ❤️!'
+          : '💬 *Gostou do conteúdo de hoje? Deixe sua reação (❤️, ✨ ou 🔥) abaixo!*');
       } else {
-        if (catalogoGatilhosCache && catalogoGatilhosCache.culinaria) {
-          const lista = catalogoGatilhosCache.culinaria;
+        const lista = isRec
+          ? (catalogoGatilhosCache && catalogoGatilhosCache.culinaria)
+          : (catalogoGatilhosCache && (catalogoGatilhosCache.universal || catalogoGatilhosCache.artigos));
+
+        if (Array.isArray(lista) && lista.length > 0) {
           const idx = Math.floor(Math.random() * lista.length);
           elemGatilho.innerText = lista[idx];
         } else {
-          elemGatilho.innerText = '💬 *Se você quer que eu mande a versão de sobremesa amanhã, reaja com 🔥 ou ❤️!*';
+          elemGatilho.innerText = isRec
+            ? '💬 *Se você quer que eu mande a versão de sobremesa amanhã, reaja com 🔥 ou ❤️!*'
+            : '💬 *Gostou do conteúdo de hoje? Deixe sua reação (❤️, ✨ ou 🔥) abaixo!*';
         }
       }
     }
@@ -11036,12 +11061,19 @@ A formatação deve ser compatível com o WhatsApp (use *negrito* e quebras de l
     function renderizarCatalogoGatilhos(catalogo) {
       const container = document.getElementById('containerCatalogoGatilhos');
       if (!container || !catalogo) return;
+      const isRec = ehInstanciaReceitasAtual();
 
-      const todas = [
-        ...(catalogo.culinaria || []).map(f => ({ categoria: '🍳 Culinária & Mary', texto: f })),
-        ...(catalogo.artigos || []).map(f => ({ categoria: '📰 Notícias & Artigos', texto: f })),
-        ...(catalogo.campanhas || []).map(f => ({ categoria: '🛍️ Ofertas & Shopee', texto: f }))
-      ];
+      const todas = isRec
+        ? [
+            ...(catalogo.culinaria || []).map(f => ({ categoria: '🍳 Culinária & Mary', texto: f })),
+            ...(catalogo.artigos || []).map(f => ({ categoria: '📰 Notícias & Artigos', texto: f })),
+            ...(catalogo.campanhas || []).map(f => ({ categoria: '🛍️ Ofertas & Shopee', texto: f }))
+          ]
+        : [
+            ...(catalogo.universal || []).map(f => ({ categoria: '✨ Universal & Comunidade', texto: f })),
+            ...(catalogo.artigos || []).map(f => ({ categoria: '📰 Artigos & Conteúdos', texto: f })),
+            ...(catalogo.campanhas_universal || []).map(f => ({ categoria: '🔥 Ofertas & Destaques', texto: f }))
+          ];
 
       container.innerHTML = todas.map(item => `
         <div style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 0.85rem; display: flex; flex-direction: column; justify-content: space-between; gap: 0.5rem;">

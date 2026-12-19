@@ -17,6 +17,18 @@ function obterCaminhoCliquesPonte(projectId) {
   return path.join(diretorioData, `cliques-ponte-${idSanitizado}.json`);
 }
 
+function isProjetoReceitasUtm(projectId) {
+  const idLower = (projectId || '').toLowerCase();
+  if (idLower === 'receitas' || idLower.includes('receita')) return true;
+  try {
+    const perfilManager = require('./perfilManager');
+    const perfil = perfilManager.obterPerfil(projectId);
+    return perfil.template === 'RECEITAS' || perfil.nicho === 'culinaria' || Boolean(perfil.modulos?.receitasIa);
+  } catch (_) {
+    return false;
+  }
+}
+
 /**
  * Retorna as configurações de UTM do projeto
  * @param {string} projectId
@@ -24,6 +36,7 @@ function obterCaminhoCliquesPonte(projectId) {
  */
 function obterConfigUtm(projectId = 'Receitas') {
   const caminho = obterCaminhoConfigUtm(projectId);
+  const isReceitas = isProjetoReceitasUtm(projectId);
   const padrao = {
     ativoGlobal: true,
     canais: {
@@ -32,15 +45,15 @@ function obterConfigUtm(projectId = 'Receitas') {
         ativo: true,
         source: 'facebook',
         medium: 'comment',
-        campaign: 'fanpage-mary',
-        content: 'receita-detalhada'
+        campaign: isReceitas ? 'fanpage-mary' : 'fanpage-oficial',
+        content: isReceitas ? 'receita-detalhada' : 'conteudo-detalhado'
       },
       whatsapp_canal: {
         nome: 'Canal do WhatsApp (Newsletter)',
         ativo: true,
         source: 'whatsapp',
         medium: 'canal',
-        campaign: 'receitas-vip',
+        campaign: isReceitas ? 'receitas-vip' : 'canal-vip',
         content: 'disparo-diario'
       },
       whatsapp_grupo: {
@@ -49,22 +62,22 @@ function obterConfigUtm(projectId = 'Receitas') {
         source: 'whatsapp',
         medium: 'grupos',
         campaign: 'disparo-grupos',
-        content: 'receita-grupo'
+        content: isReceitas ? 'receita-grupo' : 'conteudo-grupo'
       },
       rss: {
         nome: 'Feed RSS (Artigos Automáticos)',
         ativo: true,
         source: 'rss',
         medium: 'feed-auto',
-        campaign: 'rss-receitas',
+        campaign: isReceitas ? 'rss-receitas' : 'rss-feed',
         content: 'artigo-site'
       }
     },
     linkPonte: {
-      ativo: true,
+      ativo: isReceitas,
       slug: 'canal-whatsapp',
-      destino: 'https://whatsapp.com/channel/0029Va5fCv1FXUuaQxDdVg0H',
-      titulo: 'Canal Oficial de Receitas no WhatsApp'
+      destino: isReceitas ? 'https://whatsapp.com/channel/0029Va5fCv1FXUuaQxDdVg0H' : '',
+      titulo: isReceitas ? 'Canal Oficial de Receitas no WhatsApp' : 'Canal Oficial no WhatsApp'
     }
   };
 

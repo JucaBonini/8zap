@@ -35,11 +35,40 @@ const CATALOGO_GATILHOS = {
     '💬 *Gostou desse achadinho? Reaja com 😍 se compraria ou 👍 se curtiu!*',
     '💬 *Se você quer cupom de frete grátis nos próximos achados, reaja com 🔥!*'
   ],
+  campanhas_universal: [
+    '💬 *Quer mais ofertas e achadinhos exclusivos como este? Reaja com 🔥 ou ❤️!*',
+    '💬 *Gostou desse destaque? Reaja com 😍 ou 👍 pra eu saber!*',
+    '💬 *Se você quer receber novas oportunidades e cupons amanhã, reaja com 🔥!*'
+  ],
   universal: [
     '💬 *Se você curtiu essa postagem, reaja com ❤️ ou 🔥!*',
-    '💬 *Gostou do conteúdo de hoje? Deixe sua reação (❤️, 🔥 ou 👏) abaixo!*'
+    '💬 *Gostou do conteúdo de hoje? Deixe sua reação (❤️, 🔥 ou 👏) abaixo!*',
+    '💬 *Essa mensagem fez sentido para você? Reaja com ❤️ ou 🙏 para acompanhar sempre!*',
+    '💬 *Quer mais reflexões e conteúdos como este amanhã? Reaja com ✨ ou ❤️!*',
+    '💬 *Deixe sua reação com 💡 ou ❤️ para continuar recebendo nossas atualizações em primeira mão!*'
   ]
 };
+
+const REGEX_RESQUICIO_RECEITA = /(receita|sobremesa|mary|cozinha|culin[aá]ria|prato|molho|[aá]gua na boca|almo[çc]o|jantar)/i;
+
+/**
+ * Verifica com precisão se a instância é do nicho de Receitas/Culinária
+ * @param {string} projectId
+ * @returns {boolean}
+ */
+function isProjetoReceitas(projectId) {
+  const idLower = (projectId || '').toLowerCase();
+  if (idLower === 'receitas' || idLower.includes('receita')) {
+    return true;
+  }
+  try {
+    const perfilManager = require('./perfilManager');
+    const perfil = perfilManager.obterPerfil(projectId);
+    return perfil.template === 'RECEITAS' || perfil.nicho === 'culinaria' || Boolean(perfil.modulos?.receitasIa);
+  } catch (_) {
+    return false;
+  }
+}
 
 /**
  * Retorna o caminho do arquivo de configuração de gatilhos
@@ -58,18 +87,15 @@ function obterCaminhoConfigGatilhos(projectId) {
  */
 function obterConfigGatilhos(projectId = 'Receitas') {
   const caminho = obterCaminhoConfigGatilhos(projectId);
-  let isReceitas = (projectId || '').toLowerCase().includes('receita');
-  try {
-    const perfilManager = require('./perfilManager');
-    const perfil = perfilManager.obterPerfil(projectId);
-    isReceitas = perfil.nicho === 'culinaria' || Boolean(perfil.modulos?.receitasIa);
-  } catch (_) {}
+  const isReceitas = isProjetoReceitas(projectId);
+  const textoPadrao = isReceitas
+    ? '💬 *Se você quer que eu mande a versão de sobremesa amanhã, reaja com 🔥 ou ❤️!*'
+    : '💬 *Gostou do conteúdo de hoje? Deixe sua reação (❤️, ✨ ou 🔥) abaixo!*';
+
   const padrao = {
     ativo: true,
     modo: 'rotativo', // 'rotativo' | 'personalizado'
-    textoPersonalizado: isReceitas
-      ? '💬 *Se você quer que eu mande a versão de sobremesa amanhã, reaja com 🔥 ou ❤️!*'
-      : '💬 *Gostou do conteúdo? Deixe sua reação abaixo com ❤️ ou 🔥!*',
+    textoPersonalizado: textoPadrao,
     aplicarEmReceitas: isReceitas,
     aplicarEmRss: true,
     aplicarEmCampanhas: true,
@@ -84,11 +110,32 @@ function obterConfigGatilhos(projectId = 'Receitas') {
   try {
     const conteudo = fs.readFileSync(caminho, 'utf8');
     const dados = JSON.parse(conteudo);
+    let textoPersonalizado = typeof dados.textoPersonalizado === 'string' && dados.textoPersonalizado.trim()
+      ? dados.textoPersonalizado.trim()
+      : padrao.textoPersonalizado;
+
+    // Auto-cura: se for instância universal/genérica e o arquivo salvo ainda contiver texto de receitas/Mary, limpa
+    let alterou = false;
+    if (!isReceitas && REGEX_RESQUICIO_RECEITA.test(textoPersonalizado)) {
+      textoPersonalizado = textoPadrao;
+      dados.textoPersonalizado = textoPadrao;
+      alterou = true;
+    }
+    if (!isReceitas && dados.aplicarEmReceitas) {
+      dados.aplicarEmReceitas = false;
+      alterou = true;
+    }
+    if (alterou) {
+      try {
+        fs.writeFileSync(caminho, JSON.stringify(dados, null, 2), 'utf8');
+      } catch (_) {}
+    }
+
     return {
       ativo: dados.ativo !== undefined ? Boolean(dados.ativo) : padrao.ativo,
       modo: dados.modo === 'personalizado' ? 'personalizado' : 'rotativo',
-      textoPersonalizado: typeof dados.textoPersonalizado === 'string' && dados.textoPersonalizado.trim() ? dados.textoPersonalizado.trim() : padrao.textoPersonalizado,
-      aplicarEmReceitas: dados.aplicarEmReceitas !== undefined ? Boolean(dados.aplicarEmReceitas) : padrao.aplicarEmReceitas,
+      textoPersonalizado,
+      aplicarEmReceitas: isReceitas ? (dados.aplicarEmReceitas !== undefined ? Boolean(dados.aplicarEmReceitas) : padrao.aplicarEmReceitas) : false,
       aplicarEmRss: dados.aplicarEmRss !== undefined ? Boolean(dados.aplicarEmRss) : padrao.aplicarEmRss,
       aplicarEmCampanhas: dados.aplicarEmCampanhas !== undefined ? Boolean(dados.aplicarEmCampanhas) : padrao.aplicarEmCampanhas,
       aplicarEmFilaManual: dados.aplicarEmFilaManual !== undefined ? Boolean(dados.aplicarEmFilaManual) : padrao.aplicarEmFilaManual,
@@ -127,12 +174,29 @@ function salvarConfigGatilhos(projectId, novaConfig = {}) {
 }
 
 /**
- * Sorteia um gatilho de reação de uma categoria
- * @param {string} categoria - 'culinaria' | 'artigos' | 'campanhas' | 'universal'
+ * Sorteia um gatilho de reação de uma categoria, respeitando o isolamento entre Receitas e Universal
+ * @param {string} categoria - 'culinaria' | 'artigos' | 'campanhas' | 'manual' | 'universal'
+ * @param {boolean} [isReceitas=true]
  * @returns {string}
  */
-function sortearGatilhoReacao(categoria = 'culinaria') {
-  const lista = CATALOGO_GATILHOS[categoria] || CATALOGO_GATILHOS.culinaria;
+function sortearGatilhoReacao(categoria = 'culinaria', isReceitas = true) {
+  let lista;
+  if (!isReceitas) {
+    if (categoria === 'artigos') {
+      lista = CATALOGO_GATILHOS.artigos;
+    } else if (categoria === 'campanhas') {
+      lista = CATALOGO_GATILHOS.campanhas_universal;
+    } else {
+      // 'manual', 'culinaria' ou qualquer outra categoria em nicho universal usa SEMPRE frases universais
+      lista = CATALOGO_GATILHOS.universal;
+    }
+  } else {
+    if (categoria === 'manual') {
+      lista = CATALOGO_GATILHOS.culinaria;
+    } else {
+      lista = CATALOGO_GATILHOS[categoria] || CATALOGO_GATILHOS.culinaria;
+    }
+  }
   const index = Math.floor(Math.random() * lista.length);
   return lista[index];
 }
@@ -144,7 +208,7 @@ function sortearGatilhoReacao(categoria = 'culinaria') {
  */
 function mensagemJaPossuiGatilho(texto) {
   if (!texto || typeof texto !== 'string') return false;
-  const regexGatilho = /(reaja com|deixe um [❤️🔥😋👏👍]|reaja nesta|reaja abaixo|deixe sua rea[çc][aã]o|reagir com)/i;
+  const regexGatilho = /(reaja com|reaja abaixo|deixe um [❤️🔥😋👏👍✨🙏]|reaja nesta|deixe sua rea[çc][aã]o|reagir com)/i;
   return regexGatilho.test(texto);
 }
 
@@ -152,7 +216,7 @@ function mensagemJaPossuiGatilho(texto) {
  * Aplica o Gatilho de Reação a um texto de mensagem caso ainda não possua
  * @param {string} textoOriginal
  * @param {object} opcoes
- * @param {string} [opcoes.categoria='culinaria'] - 'culinaria' | 'artigos' | 'campanhas' | 'universal'
+ * @param {string} [opcoes.categoria='culinaria'] - 'culinaria' | 'artigos' | 'campanhas' | 'manual' | 'universal'
  * @param {string} [opcoes.projectId='Receitas']
  * @param {boolean} [opcoes.forcar=false]
  * @returns {string} Texto formatado com o gatilho de reação
@@ -163,14 +227,9 @@ function aplicarGatilhoReacao(textoOriginal, opcoes = {}) {
     forcar = false
   } = opcoes;
 
-  let isReceitas = (projectId || '').toLowerCase().includes('receita');
-  try {
-    const perfilManager = require('./perfilManager');
-    const perfil = perfilManager.obterPerfil(projectId);
-    isReceitas = perfil.nicho === 'culinaria' || Boolean(perfil.modulos?.receitasIa);
-  } catch (_) {}
+  const isReceitas = isProjetoReceitas(projectId);
   let categoria = opcoes.categoria || (isReceitas ? 'culinaria' : 'universal');
-  if (!isReceitas && categoria === 'culinaria') {
+  if (!isReceitas && (categoria === 'culinaria' || categoria === 'manual')) {
     categoria = 'universal';
   }
 
@@ -189,7 +248,7 @@ function aplicarGatilhoReacao(textoOriginal, opcoes = {}) {
     if (categoria === 'culinaria' && !config.aplicarEmReceitas) return textoLimpo;
     if (categoria === 'artigos' && !config.aplicarEmRss) return textoLimpo;
     if (categoria === 'campanhas' && !config.aplicarEmCampanhas) return textoLimpo;
-    if (categoria === 'manual' && !config.aplicarEmFilaManual) return textoLimpo;
+    if (opcoes.categoria === 'manual' && !config.aplicarEmFilaManual) return textoLimpo;
   }
 
   // Se o texto já tiver chamada de reação, não duplica
@@ -198,9 +257,10 @@ function aplicarGatilhoReacao(textoOriginal, opcoes = {}) {
   }
 
   // Define qual frase usar (personalizada ou sorteada)
-  const gatilhoTexto = (config.modo === 'personalizado' && config.textoPersonalizado)
+  const podeUsarCustom = config.modo === 'personalizado' && config.textoPersonalizado && (isReceitas || !REGEX_RESQUICIO_RECEITA.test(config.textoPersonalizado));
+  const gatilhoTexto = podeUsarCustom
     ? config.textoPersonalizado
-    : sortearGatilhoReacao(categoria);
+    : sortearGatilhoReacao(categoria, isReceitas);
 
   // Monta o texto final com espaçamento adequado
   return `${textoLimpo}\n\n${gatilhoTexto}`;
@@ -208,6 +268,7 @@ function aplicarGatilhoReacao(textoOriginal, opcoes = {}) {
 
 module.exports = {
   CATALOGO_GATILHOS,
+  isProjetoReceitas,
   obterConfigGatilhos,
   salvarConfigGatilhos,
   sortearGatilhoReacao,

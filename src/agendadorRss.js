@@ -60,13 +60,23 @@ const ABERTURAS_PADRAO = [
   '🍲 Dica do dia:'
 ];
 
+const ABERTURAS_UNIVERSAL = [
+  '📢 Destaque de hoje:',
+  '✨ Confira esta novidade:',
+  '💡 Leitura recomendada:',
+  '📌 Dica do dia:',
+  '🔔 Atualização importante:'
+];
+
 /**
- * Sorteia uma frase de abertura dinâmica
+ * Sorteia uma frase de abertura dinâmica de acordo com o nicho
+ * @param {boolean} [isReceitas=true]
  * @returns {string}
  */
-function sortearAbertura() {
-  const index = Math.floor(Math.random() * ABERTURAS_PADRAO.length);
-  return ABERTURAS_PADRAO[index];
+function sortearAbertura(isReceitas = true) {
+  const lista = isReceitas ? ABERTURAS_PADRAO : ABERTURAS_UNIVERSAL;
+  const index = Math.floor(Math.random() * lista.length);
+  return lista[index];
 }
 
 /**
@@ -76,7 +86,14 @@ function sortearAbertura() {
  * @returns {string}
  */
 function formatarMensagemArtigo(artigo, config = {}, projectId = 'Receitas') {
-  const abertura = sortearAbertura();
+  let isReceitas = (projectId || '').toLowerCase().includes('receita');
+  try {
+    const perfilManager = require('./perfilManager');
+    const perfil = perfilManager.obterPerfil(projectId);
+    isReceitas = perfil.template === 'RECEITAS' || perfil.nicho === 'culinaria' || Boolean(perfil.modulos?.receitasIa);
+  } catch (_) {}
+
+  const abertura = sortearAbertura(isReceitas);
   const titulo = artigo.titulo || '';
   const resumo = artigo.resumo || '';
   const linkOriginal = artigo.link || '';
@@ -92,13 +109,6 @@ function formatarMensagemArtigo(artigo, config = {}, projectId = 'Receitas') {
       .replace(/\{resumo\}/gi, resumo)
       .replace(/\{link\}/gi, link);
   } else {
-    let isReceitas = (projectId || '').toLowerCase().includes('receita');
-    try {
-      const perfilManager = require('./perfilManager');
-      const perfil = perfilManager.obterPerfil(projectId);
-      isReceitas = perfil.nicho === 'culinaria' || Boolean(perfil.modulos?.receitasIa);
-    } catch (_) {}
-
     if (isReceitas) {
       // Formato padrão estruturado com o título direto na primeira linha (sem prefixos que cortam na prévia)
       const blocoResumo = resumo ? `\n\n_${resumo}_` : '';

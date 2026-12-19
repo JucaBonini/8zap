@@ -1707,9 +1707,12 @@ router.post('/sessions/:projectId/gatilhos-reacao/testar-preview', (req, res) =>
   const { projectId } = req.params;
   const { texto, categoria } = req.body || {};
   try {
-    const textoBase = texto || '🍲 *BOLO DE CENOURA COM CHOCOLATE*\n\nUma receita prática, fofinha e deliciosa para acompanhar aquele cafezinho da tarde!';
+    const isReceitas = reacaoGatilhos.isProjetoReceitas(projectId);
+    const textoBase = texto || (isReceitas
+      ? '🍲 *BOLO DE CENOURA COM CHOCOLATE*\n\nUma receita prática, fofinha e deliciosa para acompanhar aquele cafezinho da tarde!'
+      : '✨ *MENSAGEM & REFLEXÃO DO DIA*\n\nUm conteúdo especial preparado para inspirar e fortalecer a sua jornada de hoje.');
     const preview = reacaoGatilhos.aplicarGatilhoReacao(textoBase, {
-      categoria: categoria || 'culinaria',
+      categoria: categoria || (isReceitas ? 'culinaria' : 'universal'),
       projectId,
       forcar: true
     });

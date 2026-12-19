@@ -67,6 +67,18 @@ function obterCaminhoControleDiario(projectId) {
   return path.join(diretorioData, `controle-facebook-${idSanitizado}.json`);
 }
 
+function isProjetoReceitasFb(projectId) {
+  const idLower = (projectId || '').toLowerCase();
+  if (idLower === 'receitas' || idLower.includes('receita')) return true;
+  try {
+    const perfilManager = require('./perfilManager');
+    const perfil = perfilManager.obterPerfil(projectId);
+    return perfil.template === 'RECEITAS' || perfil.nicho === 'culinaria' || Boolean(perfil.modulos?.receitasIa);
+  } catch (_) {
+    return false;
+  }
+}
+
 /**
  * Retorna as configurações do Facebook do projeto
  * @param {string} projectId
@@ -74,6 +86,11 @@ function obterCaminhoControleDiario(projectId) {
  */
 function obterConfigFacebook(projectId) {
   const caminho = obterCaminhoConfigFacebook(projectId);
+  const isReceitas = isProjetoReceitasFb(projectId);
+  const templatePadrao = isReceitas
+    ? '👉 Veja a receita completa com o modo de preparo passo a passo no nosso site:\n{link}\n\n📲 Receba nossas receitas diárias direto no seu WhatsApp:\n👉 https://whatsapp.com/channel/0029Va5fCv1FXUuaQxDdVg0H'
+    : '👉 Confira os detalhes completos no nosso site:\n{link}';
+
   const padrao = {
     ativo: false,
     pageId: '',
@@ -82,7 +99,7 @@ function obterConfigFacebook(projectId) {
     fotoPagina: '',
     horarios: ['08:30', '11:45', '15:30', '19:45'],
     autoPrimeiroComentario: true,
-    templateComentario: '👉 Veja a receita completa com o modo de preparo passo a passo no nosso site:\n{link}\n\n📲 Receba nossas receitas diárias direto no seu WhatsApp:\n👉 https://whatsapp.com/channel/0029Va5fCv1FXUuaQxDdVg0H'
+    templateComentario: templatePadrao
   };
 
   if (!fs.existsSync(caminho)) {
@@ -92,6 +109,10 @@ function obterConfigFacebook(projectId) {
   try {
     const conteudo = fs.readFileSync(caminho, 'utf8');
     const dados = JSON.parse(conteudo);
+    let templateFinal = dados.templateComentario || padrao.templateComentario;
+    if (!isReceitas && /receita|0029Va5fCv1FXUuaQxDdVg0H/i.test(templateFinal)) {
+      templateFinal = templatePadrao;
+    }
     return {
       ativo: Boolean(dados.ativo),
       pageId: dados.pageId || '',
@@ -100,7 +121,7 @@ function obterConfigFacebook(projectId) {
       fotoPagina: dados.fotoPagina || '',
       horarios: Array.isArray(dados.horarios) ? dados.horarios : padrao.horarios,
       autoPrimeiroComentario: dados.autoPrimeiroComentario !== false,
-      templateComentario: dados.templateComentario || padrao.templateComentario
+      templateComentario: templateFinal
     };
   } catch (err) {
     return padrao;
@@ -548,13 +569,16 @@ async function publicarEspelhamentoAutomatico(projectId, dados) {
 
   let comentarioFinal = null;
   if (config.autoPrimeiroComentario) {
-    const template = config.templateComentario || '👉 Veja a receita completa no nosso site:\n{link}\n\n📲 Receba nossas receitas diárias direto no seu WhatsApp:\n👉 https://whatsapp.com/channel/0029Va5fCv1FXUuaQxDdVg0H';
+    const isReceitas = isProjetoReceitasFb(projectId);
+    const template = config.templateComentario || (isReceitas
+      ? '👉 Veja a receita completa no nosso site:\n{link}\n\n📲 Receba nossas receitas diárias direto no seu WhatsApp:\n👉 https://whatsapp.com/channel/0029Va5fCv1FXUuaQxDdVg0H'
+      : '👉 Confira os detalhes completos no nosso site:\n{link}');
     const linkOriginal = dados.linkComentario || '';
     if (linkOriginal && linkOriginal.trim()) {
       const linkComUtm = utmManager.anexarUtm(linkOriginal.trim(), 'facebook', projectId);
       comentarioFinal = template.replace('{link}', linkComUtm);
-    } else {
-      // Se não tiver link do artigo, posta o convite para o canal do WhatsApp
+    } else if (isReceitas) {
+      // Se não tiver link do artigo em Receitas, posta o convite para o canal do WhatsApp
       comentarioFinal = template.replace(/👉 Veja a receita completa.*?\{link\}\s*/gis, '').trim();
       if (!comentarioFinal) {
         comentarioFinal = '📲 Receba nossas receitas diárias direto no seu WhatsApp:\n👉 https://whatsapp.com/channel/0029Va5fCv1FXUuaQxDdVg0H';
